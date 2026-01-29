@@ -1,0 +1,36 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+.env
+.venv
+env/
+venv/
+ENV/
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# Tests
+tests/
+.pytest_cache
+.coverage
+htmlcov/
+
+# Documentation
+*.md
+!TECH_SPEC.md
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore

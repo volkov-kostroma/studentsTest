@@ -1,0 +1,833 @@
+openapi: 3.1.0
+info:
+  title: Integration Data Service
+  description: Микросервис синхронизации справочника учебных групп
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8000
+    description: Local development server
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health Check
+      description: |
+        Проверка работоспособности сервиса (liveness).
+        Возвращает 200 если сервис запущен.
+      operationId: health_check_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /ready:
+    get:
+      tags:
+        - Health
+      summary: Readiness Check
+      description: |
+        Проверка готовности сервиса (readiness).
+        Проверяет подключение к базе данных.
+      operationId: readiness_check_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ready
+                  database:
+                    type: string
+                    example: connected
+
+  /api/v1/sync:
+    post:
+      tags:
+        - Sync
+      summary: Sync Data
+      description: |
+        Синхронизация данных из внешнего API.
+        
+        Параметры:
+        - from_year: Начальный год (start_year периода)
+        - to_year: Конечный год (start_year периода)
+        
+        Для каждого года в диапазоне будет синхронизирован период:
+        - from_year -> синхронизация периода "from_year-(from_year+1)"
+        - to_year -> синхронизация периода "to_year-(to_year+1)"
+      operationId: sync_data_api_v1_sync_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResponse'
+        '400':
+          description: Invalid year range
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '502':
+          description: External API error
+
+  /api/v1/groups/search:
+    get:
+      tags:
+        - Groups
+      summary: Search Groups
+      description: |
+        Поиск групп с фильтрацией и пагинацией.
+        
+        Обязательные параметры:
+        - from_year: Начальный год (start_year периода)
+        - to_year: Конечный год (start_year периода)
+        
+        Фильтры:
+        - name_fragment: Поиск по фрагменту названия (без учёта регистра)
+        - kurs: Точное совпадение по курсу
+        - facul: Точное совпадение по факультету
+      operationId: search_groups_api_v1_groups_search_get
+      parameters:
+        - name: from_year
+          in: query
+          required: true
+          schema:
+            type: integer
+          description: Начальный год периода
+        - name: to_year
+          in: query
+          required: true
+          schema:
+            type: integer
+          description: Конечный год периода
+        - name: name_fragment
+          in: query
+          required: false
+          schema:
+            type: string
+            nullable: true
+          description: Фрагмент названия группы
+        - name: kurs
+          in: query
+          required: false
+          schema:
+            type: integer
+            nullable: true
+          description: Фильтр по курсу
+        - name: facul
+          in: query
+          required: false
+          schema:
+            type: string
+            nullable: true
+          description: Фильтр по факультету
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+          description: Максимум записей
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Смещение
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            default: name
+          description: Поле сортировки
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+          description: Направление сортировки
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupSearchResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/periods:
+    get:
+      tags:
+        - Periods
+      summary: Get Periods
+      description: |
+        Получить список периодов.
+        
+        Опциональные фильтры:
+        - from_year: Фильтр по начальному году (start_year)
+        - to_year: Фильтр по конечному году (start_year)
+      operationId: get_periods_api_v1_periods_get
+      parameters:
+        - name: from_year
+          in: query
+          required: false
+          schema:
+            type: integer
+            nullable: true
+          description: Фильтр по начальному году
+        - name: to_year
+          in: query
+          required: false
+          schema:
+            type: integer
+            nullable: true
+          description: Фильтр по конечному году
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+    post:
+      tags:
+        - Periods
+      summary: Create Period
+      description: |
+        Создать новый период вручную.
+        
+        Тело запроса:
+        - start_year: Год начала периода
+        - end_year: Год окончания периода
+        
+        Примечание: обычно периоды создаются автоматически при синхронизации.
+      operationId: create_period_api_v1_periods_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeriodCreate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodResponse'
+        '409':
+          description: Period already exists
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/periods/{year_name}:
+    get:
+      tags:
+        - Periods
+      summary: Get Period
+      description: |
+        Получить период по названию.
+        
+        Параметры:
+        - year_name: Название периода в формате "YYYY-YYYY" (например, "2025-2026")
+      operationId: get_period_api_v1_periods__year_name__get
+      parameters:
+        - name: year_name
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "2025-2026"
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodResponse'
+        '404':
+          description: Period not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+    delete:
+      tags:
+        - Periods
+      summary: Delete Period
+      description: |
+        Удалить период и все связанные группы.
+        
+        Внимание: это действие удалит все группы, принадлежащие этому периоду!
+      operationId: delete_period_api_v1_periods__year_name__delete
+      parameters:
+        - name: year_name
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "2025-2026"
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: deleted
+                  year_name:
+                    type: string
+                    example: "2025-2026"
+        '404':
+          description: Period not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/periods/{year_name}/groups:
+    get:
+      tags:
+        - Groups
+      summary: Get Period Groups
+      description: Получить группы периода с фильтрацией.
+      operationId: get_period_groups_api_v1_periods__year_name__groups_get
+      parameters:
+        - name: year_name
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "2025-2026"
+        - name: name_fragment
+          in: query
+          required: false
+          schema:
+            type: string
+            nullable: true
+          description: Фрагмент названия
+        - name: kurs
+          in: query
+          required: false
+          schema:
+            type: integer
+            nullable: true
+          description: Фильтр по курсу
+        - name: facul
+          in: query
+          required: false
+          schema:
+            type: string
+            nullable: true
+          description: Фильтр по факультету
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GroupResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+    post:
+      tags:
+        - Groups
+      summary: Create Group
+      description: Создать новую группу в периоде.
+      operationId: create_group_api_v1_periods__year_name__groups_post
+      parameters:
+        - name: year_name
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "2025-2026"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupCreate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResponse'
+        '404':
+          description: Period not found
+        '409':
+          description: Group already exists
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /api/v1/periods/{year_name}/groups/{external_id}:
+    get:
+      tags:
+        - Groups
+      summary: Get Group
+      description: Получить одну группу по external_id.
+      operationId: get_group_api_v1_periods__year_name__groups__external_id__get
+      parameters:
+        - name: year_name
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "2025-2026"
+        - name: external_id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 8448
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResponse'
+        '404':
+          description: Group not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+    put:
+      tags:
+        - Groups
+      summary: Update Group
+      description: Обновить группу.
+      operationId: update_group_api_v1_periods__year_name__groups__external_id__put
+      parameters:
+        - name: year_name
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "2025-2026"
+        - name: external_id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 8448
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupResponse'
+        '404':
+          description: Group or period not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+    delete:
+      tags:
+        - Groups
+      summary: Delete Group
+      description: Удалить группу.
+      operationId: delete_group_api_v1_periods__year_name__groups__external_id__delete
+      parameters:
+        - name: year_name
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "2025-2026"
+        - name: external_id
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 8448
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: deleted
+        '404':
+          description: Group or period not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+
+  /:
+    get:
+      summary: Root
+      description: |
+        Корневой эндпоинт.
+        Возвращает информацию о сервисе.
+      operationId: root__get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service:
+                    type: string
+                    example: Integration Data Service
+                  version:
+                    type: string
+                    example: "1.0.0"
+                  docs:
+                    type: string
+                    example: /docs
+
+components:
+  schemas:
+    SyncRequest:
+      type: object
+      required:
+        - from_year
+        - to_year
+      properties:
+        from_year:
+          type: integer
+          description: Начальный год (start_year периода)
+          example: 2025
+        to_year:
+          type: integer
+          description: Конечный год (start_year периода)
+          example: 2025
+
+    SyncResponse:
+      type: object
+      required:
+        - results
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncResultItem'
+
+    SyncResultItem:
+      type: object
+      required:
+        - year_name
+        - status
+        - items_received
+        - started_at
+        - finished_at
+      properties:
+        year_name:
+          type: string
+          example: "2025-2026"
+        status:
+          type: string
+          enum: [success, failed]
+          example: success
+        items_received:
+          type: integer
+          example: 350
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        error:
+          type: string
+          nullable: true
+
+    GroupCreate:
+      type: object
+      required:
+        - external_id
+        - name
+      properties:
+        external_id:
+          type: integer
+          example: 8448
+        name:
+          type: string
+          example: "25-ИСбо-1"
+        kurs:
+          type: integer
+          nullable: true
+          example: 1
+        facul:
+          type: string
+          nullable: true
+          example: "ИВИТШ"
+        faculty_id:
+          type: integer
+          nullable: true
+          example: 36
+
+    GroupUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          nullable: true
+        kurs:
+          type: integer
+          nullable: true
+        facul:
+          type: string
+          nullable: true
+        faculty_id:
+          type: integer
+          nullable: true
+
+    GroupResponse:
+      type: object
+      required:
+        - id
+        - year_name
+        - external_id
+        - name
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          example: 1
+        year_name:
+          type: string
+          example: "2025-2026"
+        external_id:
+          type: integer
+          example: 8448
+        name:
+          type: string
+          example: "25-ИСбо-1"
+        kurs:
+          type: integer
+          nullable: true
+          example: 1
+        facul:
+          type: string
+          nullable: true
+          example: "ИВИТШ"
+        faculty_id:
+          type: integer
+          nullable: true
+          example: 36
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    GroupSearchResponse:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupResponse'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+
+    PageInfo:
+      type: object
+      required:
+        - limit
+        - offset
+        - total
+      properties:
+        limit:
+          type: integer
+          example: 50
+        offset:
+          type: integer
+          example: 0
+        total:
+          type: integer
+          example: 350
+
+    PeriodCreate:
+      type: object
+      required:
+        - start_year
+        - end_year
+      properties:
+        start_year:
+          type: integer
+          example: 2025
+        end_year:
+          type: integer
+          example: 2026
+
+    PeriodResponse:
+      type: object
+      required:
+        - id
+        - start_year
+        - end_year
+        - year_name
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          example: 1
+        start_year:
+          type: integer
+          example: 2025
+        end_year:
+          type: integer
+          example: 2026
+        year_name:
+          type: string
+          example: "2025-2026"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    PeriodListResponse:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PeriodResponse'
+        total:
+          type: integer
+          example: 5
+
+    HTTPValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationError'
+
+    ValidationError:
+      type: object
+      required:
+        - loc
+        - msg
+        - type
+      properties:
+        loc:
+          type: array
+          items:
+            type: string
+        msg:
+          type: string
+        type:
+          type: string

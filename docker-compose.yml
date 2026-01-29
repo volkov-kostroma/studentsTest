@@ -1,0 +1,49 @@
+services:
+  # База данных PostgreSQL
+  db:
+    image: postgres:15
+    container_name: groups_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: groups_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - studentNet
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Микросервис интеграции данных
+  integration_service:
+    build:
+      context: ./IntegrtationDataService
+      dockerfile: Dockerfile
+    container_name: integration_service
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/groups_db
+      EXTERNAL_API_BASE_URL: https://eios.kosgos.ru
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      EXTERNAL_API_TIMEOUT: 30
+      EXTERNAL_API_RETRIES: 3
+    ports:
+      - "8000:8000"
+    networks:
+      - studentNet
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  studentNet:
+    driver: bridge
+
+volumes:
+  postgres_data:
